@@ -1,0 +1,15 @@
+# Editor / IDE
+.vscode/settings.json
+
+# Python bytecode and cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+.Python
+
+# Virtual environments (optional)
+.venv/
+venv/
+env/
