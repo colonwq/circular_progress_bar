@@ -144,21 +144,21 @@ class CircularProgressBar:
         self._background_rect = Rect(0, 0, w, h, fill=self._background_color, outline=None)
         self._group.append(self._background_rect)
 
-        # Subgroup at (cx, cy) so arcs are centered; arcs use radius from center
+        # Subgroup at (cx, cy) so circle and arc are centered
         self._arcs_group = Group()
         self._arcs_group.x = cx
         self._arcs_group.y = cy
 
-        ARC_SEGMENTS = 36
-        self._unfilled_arc = Arc(
-            radius=inner_r,
-            angle=360,
-            direction=270,
-            segments=ARC_SEGMENTS,
-            arc_width=inner_r,
-            outline=None,
+        # Unfilled: full circle (drawn first, behind filled arc)
+        self._unfilled_circle = Circle(
+            0, 0, inner_r,
             fill=self._unfilled_color,
+            outline=None,
         )
+        self._arcs_group.append(self._unfilled_circle)
+
+        # Filled: arc on top of unfilled circle
+        ARC_SEGMENTS = 36
         self._filled_arc = Arc(
             radius=inner_r,
             angle=0,
@@ -168,7 +168,6 @@ class CircularProgressBar:
             outline=None,
             fill=self._filled_color,
         )
-        self._arcs_group.append(self._unfilled_arc)
         self._arcs_group.append(self._filled_arc)
         self._group.append(self._arcs_group)
 
@@ -214,7 +213,7 @@ class CircularProgressBar:
             self._label.anchored_position = (mid_x, mid_y)
 
     def _redraw(self) -> None:
-        """Update arc angles for current progress. Border and arcs use display shapes."""
+        """Update filled arc angle for current progress. Unfilled is a full circle."""
         progress = max(0.0, min(1.0, self._progress))
         fill_angle = 360.0 * progress  # 0 at top, clockwise
 
@@ -226,16 +225,6 @@ class CircularProgressBar:
             self._filled_arc.fill = self._filled_color
             self._filled_arc.angle = fill_angle
             self._filled_arc.direction = 90 - fill_angle / 2
-
-        # Unfilled arc: the rest of the circle.
-        unfill_angle = 360.0 - fill_angle
-        if unfill_angle <= 0:
-            self._unfilled_arc.angle = 0
-            self._unfilled_arc.fill = None
-        else:
-            self._unfilled_arc.fill = self._unfilled_color
-            self._unfilled_arc.angle = unfill_angle
-            self._unfilled_arc.direction = 270 - fill_angle / 2
 
     # --- Getters / properties ---
 
@@ -345,8 +334,7 @@ class CircularProgressBar:
             color: 0xRRGGBB or tuple (r, g, b) with values 0-255.
         """
         self._unfilled_color = color if isinstance(color, int) else _rgb_to_hex(color)
-        if self._unfilled_arc.fill is not None:
-            self._unfilled_arc.fill = self._unfilled_color
+        self._unfilled_circle.fill = self._unfilled_color
 
     def set_position(self, x: int, y: int) -> None:
         """Set the position of the progress bar on the display.
