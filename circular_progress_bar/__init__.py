@@ -12,9 +12,8 @@ widget's group to your display and call set_progress() to update. Optional
 message text can be shown at top, middle, or bottom, centered horizontally.
 """
 
-import math
 import displayio
-from displayio import Bitmap, Palette, Group, TileGrid
+from displayio import Group
 
 try:
     from typing import Optional, Tuple, Union
@@ -33,12 +32,6 @@ DEFAULT_FILLED = 0x00FF00
 DEFAULT_UNFILLED = 0x404040
 DEFAULT_BORDER_PX = 1
 DEFAULT_SIZE = 32
-
-# Palette indices
-IDX_BACKGROUND = 0
-IDX_BORDER = 1
-IDX_UNFILLED = 2
-IDX_FILLED = 3
 
 
 def _rgb_to_hex(rgb: Tuple[int, int, int]) -> int:
@@ -134,16 +127,58 @@ class CircularProgressBar:
         self._message = message
         self._message_location = message_location
 
-        self._bitmap = Bitmap(self._width, self._height, 4)
-        self._palette = Palette(4)
-        self._palette[IDX_BACKGROUND] = self._background_color
-        self._palette[IDX_BORDER] = self._border_color
-        self._palette[IDX_UNFILLED] = self._unfilled_color
-        self._palette[IDX_FILLED] = self._filled_color
+        from adafruit_display_shapes.rect import Rect
+        from adafruit_display_shapes.circle import Circle
+        from adafruit_display_shapes.arc import Arc
 
-        self._tilegrid = TileGrid(self._bitmap, pixel_shader=self._palette)
+        w, h = self._width, self._height
+        cx, cy = w // 2, h // 2
+        outer_r = int(min(w, h) / 2)
+        inner_r = max(1, outer_r - self._border_px)  # Arc needs radius >= 1
+        self._outer_r = outer_r
+        self._inner_r = inner_r
+        self._cx = cx
+        self._cy = cy
+
         self._group = Group()
-        self._group.append(self._tilegrid)
+        self._background_rect = Rect(0, 0, w, h, fill=self._background_color, outline=None)
+        self._group.append(self._background_rect)
+
+        # Subgroup at (cx, cy) so arcs are centered; arcs use radius from center
+        self._arcs_group = Group()
+        self._arcs_group.x = cx
+        self._arcs_group.y = cy
+
+        ARC_SEGMENTS = 36
+        self._unfilled_arc = Arc(
+            radius=inner_r,
+            angle=360,
+            direction=270,
+            segments=ARC_SEGMENTS,
+            arc_width=inner_r,
+            outline=None,
+            fill=self._unfilled_color,
+        )
+        self._filled_arc = Arc(
+            radius=inner_r,
+            angle=0,
+            direction=90,
+            segments=ARC_SEGMENTS,
+            arc_width=inner_r,
+            outline=None,
+            fill=self._filled_color,
+        )
+        self._arcs_group.append(self._unfilled_arc)
+        self._arcs_group.append(self._filled_arc)
+        self._group.append(self._arcs_group)
+
+        self._border_circle = Circle(
+            cx, cy, outer_r,
+            fill=None,
+            outline=self._border_color,
+            stroke=self._border_px,
+        )
+        self._group.append(self._border_circle)
 
         self._label = None
         if message:
@@ -179,38 +214,28 @@ class CircularProgressBar:
             self._label.anchored_position = (mid_x, mid_y)
 
     def _redraw(self) -> None:
-        """Redraw the bitmap: background, unfilled arc, filled arc, border."""
-        w, h = self._width, self._height
-        cx, cy = w / 2.0, h / 2.0
-        outer_r = min(w, h) / 2.0
-        inner_r = max(0.0, outer_r - self._border_px)
+        """Update arc angles for current progress. Border and arcs use display shapes."""
         progress = max(0.0, min(1.0, self._progress))
-        fill_angle = 360.0 * progress  # degrees, 0 at top, clockwise
+        fill_angle = 360.0 * progress  # 0 at top, clockwise
 
-        for y in range(h):
-            for x in range(w):
-                dx = x - cx + 0.5
-                dy = y - cy + 0.5
-                dist = math.sqrt(dx * dx + dy * dy)
-                # 0 at top, clockwise in degrees
-                angle_deg = math.degrees(math.atan2(dx, -dy))
-                if angle_deg < 0:
-                    angle_deg += 360.0
+        # Filled arc: from top (90°) clockwise by fill_angle. Arc uses midpoint direction.
+        if fill_angle <= 0:
+            self._filled_arc.angle = 0
+            self._filled_arc.fill = None
+        else:
+            self._filled_arc.fill = self._filled_color
+            self._filled_arc.angle = fill_angle
+            self._filled_arc.direction = 90 - fill_angle / 2
 
-                if dist > outer_r:
-                    self._bitmap[x, y] = IDX_BACKGROUND
-                elif dist > inner_r:
-                    self._bitmap[x, y] = IDX_BORDER
-                else:
-                    if progress >= 1.0:
-                        self._bitmap[x, y] = IDX_FILLED
-                    elif progress <= 0.0:
-                        self._bitmap[x, y] = IDX_UNFILLED
-                    else:
-                        if angle_deg < fill_angle:
-                            self._bitmap[x, y] = IDX_FILLED
-                        else:
-                            self._bitmap[x, y] = IDX_UNFILLED
+        # Unfilled arc: the rest of the circle.
+        unfill_angle = 360.0 - fill_angle
+        if unfill_angle <= 0:
+            self._unfilled_arc.angle = 0
+            self._unfilled_arc.fill = None
+        else:
+            self._unfilled_arc.fill = self._unfilled_color
+            self._unfilled_arc.angle = unfill_angle
+            self._unfilled_arc.direction = 270 - fill_angle / 2
 
     # --- Getters / properties ---
 
@@ -292,8 +317,7 @@ class CircularProgressBar:
             color: 0xRRGGBB or tuple (r, g, b) with values 0-255.
         """
         self._background_color = color if isinstance(color, int) else _rgb_to_hex(color)
-        self._palette[IDX_BACKGROUND] = self._background_color
-        self._redraw()
+        self._background_rect.fill = self._background_color
 
     def set_border_color(self, color: Union[int, Tuple[int, int, int]]) -> None:
         """Set the color of the circle border.
@@ -302,8 +326,7 @@ class CircularProgressBar:
             color: 0xRRGGBB or tuple (r, g, b) with values 0-255.
         """
         self._border_color = color if isinstance(color, int) else _rgb_to_hex(color)
-        self._palette[IDX_BORDER] = self._border_color
-        self._redraw()
+        self._border_circle.outline = self._border_color
 
     def set_filled_color(self, color: Union[int, Tuple[int, int, int]]) -> None:
         """Set the color of the progress (filled) arc.
@@ -312,8 +335,8 @@ class CircularProgressBar:
             color: 0xRRGGBB or tuple (r, g, b) with values 0-255.
         """
         self._filled_color = color if isinstance(color, int) else _rgb_to_hex(color)
-        self._palette[IDX_FILLED] = self._filled_color
-        self._redraw()
+        if self._filled_arc.fill is not None:
+            self._filled_arc.fill = self._filled_color
 
     def set_unfilled_color(self, color: Union[int, Tuple[int, int, int]]) -> None:
         """Set the color of the unfilled portion of the circle.
@@ -322,8 +345,8 @@ class CircularProgressBar:
             color: 0xRRGGBB or tuple (r, g, b) with values 0-255.
         """
         self._unfilled_color = color if isinstance(color, int) else _rgb_to_hex(color)
-        self._palette[IDX_UNFILLED] = self._unfilled_color
-        self._redraw()
+        if self._unfilled_arc.fill is not None:
+            self._unfilled_arc.fill = self._unfilled_color
 
     def set_position(self, x: int, y: int) -> None:
         """Set the position of the progress bar on the display.

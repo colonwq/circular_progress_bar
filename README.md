@@ -6,13 +6,14 @@ A CircuitPython circular progress bar for Adafruit boards with displayio. The wi
 
 - **CircuitPython** on an Adafruit board with a display (e.g., PyPortal, CLUE, PyBadge).
 - Built-in **displayio** (part of CircuitPython).
-- **adafruit_display_text** (optional): required only if you use the optional message text. Install from the [CircuitPython Library Bundle](https://circuitpython.org/libraries).
+- **adafruit_display_shapes**: required for Circle and Arc. Install from the [CircuitPython Library Bundle](https://circuitpython.org/libraries).
+- **adafruit_display_text** (optional): required only if you use the optional message text.
 
 ## Installation
 
 1. Download or clone this repository.
 2. Copy the **`circular_progress_bar`** folder onto your board’s CIRCUITPY drive (e.g. `CIRCUITPY/lib/` or next to `code.py`).
-3. If you use the message feature, copy **adafruit_display_text** (and its dependencies) from the CircuitPython Library Bundle to your board.
+3. Copy **adafruit_display_shapes** from the CircuitPython Library Bundle. If you use the message feature, also copy **adafruit_display_text** (and its dependencies).
 
 Your layout should look like:
 
@@ -22,6 +23,8 @@ CIRCUITPY/
   lib/
     circular_progress_bar/
       __init__.py
+    adafruit_display_shapes/
+      ...
     adafruit_display_text/   # optional, for message text
       ...
 ```
